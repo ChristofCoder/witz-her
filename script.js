@@ -1,88 +1,91 @@
 const button = document.getElementById('witzHerBtn');
 const jokeBox = document.getElementById('jokeBox');
 
-// Hilfsfunktion, um die Witze zu laden (entweder aus dem Speicher oder vom Server)
-async function getWitze() {
-    const lokaleWitze = localStorage.getItem('witze_daten');
-    
-    if (lokaleWitze) {
-        // Wenn bereits Witze im Speicher sind, gib diese zurück
-        return JSON.parse(lokaleWitze);
-    } else {
-        // Wenn nicht, fetch sie einmalig von der JSON-Datei
-        try {
-            const response = await fetch('witze.json');
-            if (!response.ok) throw new Error('Fehler beim Laden der JSON');
-            const data = await response.json();
-            
-            // Zur Sicherheit: Sicherstellen, dass "gelesen" überall existiert
-            const initialisierteDaten = data.map(w => ({ ...w, gelesen: w.gelesen || false }));
-            
-            // Im LocalStorage für die Zukunft speichern
-            localStorage.setItem('witze_daten', JSON.stringify(initialisierteDaten));
-            //in console ausgeben
-            console.log('Witze geladen und im LocalStorage gespeichert:', initialisierteDaten);
-            return initialisierteDaten;
-        } catch (error) {
-            console.error(error);
-            return null;
+let witze = [];
+
+// Einmal beim Laden der Seite ausführen
+async function ladeWitze() {
+    try {
+        const response = await fetch('witze.json', {
+            cache: 'no-store'
+        });
+
+        if (!response.ok) {
+            throw new Error('Fehler beim Laden der JSON-Datei');
+        }
+
+        // Aktuelle Daten aus witze.json laden
+        witze = await response.json();
+
+        // Alle Witze beim Seitenstart in localStorage speichern
+        // Dabei wird der bisherige localStorage-Inhalt überschrieben.
+        localStorage.setItem('witze_daten', JSON.stringify(witze));
+
+        console.log('Witze aktualisiert:', witze);
+
+    } catch (error) {
+        console.error('Witze konnten nicht geladen werden:', error);
+
+        // Falls die JSON-Datei nicht geladen werden kann:
+        // lokale Daten als Ersatz nutzen
+        const lokaleWitze = localStorage.getItem('witze_daten');
+
+        if (lokaleWitze) {
+            witze = JSON.parse(lokaleWitze);
         }
     }
 }
 
-button.addEventListener('click', async () => {
-    let data = await getWitze();
-    
-    if (!data) {
-        jokeBox.innerHTML = `<p>Sorry, es gab ein Problem beim Laden der Witze.</p>`;
+// Direkt beim Öffnen / Neuladen der Seite aufrufen
+ladeWitze();
+
+button.addEventListener('click', () => {
+    if (witze.length === 0) {
+        jokeBox.innerHTML = `<p>Sorry, die Witze konnten nicht geladen werden.</p>`;
         return;
     }
 
-    // 1. Verfügbare (ungelesene) Witze filtern
-    let ungeleseneWitze = data.filter(w => !w.gelesen);
-    
-    // Wenn alle gelesen wurden, setzen wir alle zurück
+    // Ungelesene Witze ermitteln
+    let ungeleseneWitze = witze.filter(witz => !witz.gelesen);
+
+    // Wenn alle gelesen sind, alle wieder freigeben
     if (ungeleseneWitze.length === 0) {
-        data.forEach(w => w.gelesen = false);
-        ungeleseneWitze = data; // Jetzt sind wieder alle verfügbar
+        witze.forEach(witz => {
+            witz.gelesen = false;
+        });
+
+        ungeleseneWitze = witze;
     }
 
-    // 2. Zufälligen Witz auswählen
-    const randomWitz = ungeleseneWitze[Math.floor(Math.random() * ungeleseneWitze.length)];
-    
-    // Witz als gelesen markieren (wir suchen ihn per Text im Original-Array)
-    const originalWitz = data.find(w => w.joke === randomWitz.joke);
-    if (originalWitz) {
-        originalWitz.gelesen = true;
-    }
+    // Zufälligen Witz wählen
+    const randomWitz = ungeleseneWitze[
+        Math.floor(Math.random() * ungeleseneWitze.length)
+    ];
 
-    // 3. Den aktualisierten Zustand im LocalStorage speichern!
-    localStorage.setItem('witze_daten', JSON.stringify(data));
+    // Als gelesen markieren
+    randomWitz.gelesen = true;
 
-    // 4. HTML & TTS (wie gehabt)
+    // Aktualisierte Daten speichern
+    localStorage.setItem('witze_daten', JSON.stringify(witze));
+
+    // Witz anzeigen
     jokeBox.innerHTML = `<p>${randomWitz.joke}</p>`;
-    
+
+    // Vorlese-Button erstellen
     const ttsButton = document.createElement('button');
     ttsButton.id = 'ttsButton';
-
     ttsButton.textContent = '🔊 Vorlesen';
+
     jokeBox.appendChild(ttsButton);
 
     ttsButton.addEventListener('click', () => {
-        const jokeText = jokeBox.querySelector('p').textContent;
+        const utterance = new SpeechSynthesisUtterance(randomWitz.joke);
 
-        const utterance = new SpeechSynthesisUtterance(jokeText);
         utterance.lang = 'de-DE';
-        
-        const voices = speechSynthesis.getVoices();
-        console.log('Verfügbare Stimmen:', voices);
-        const germanVoice = voices.find(voice => voice.name === 'Eddy (Deutsch (Deutschland))')
-        if (germanVoice) utterance.voice = germanVoice;
-        
         utterance.rate = 1.0;
         utterance.pitch = 1.5;
-        
-        speechSynthesis.cancel(); 
+
+        speechSynthesis.cancel();
         speechSynthesis.speak(utterance);
     });
 });
